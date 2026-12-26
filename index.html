@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Neon Apex</title>
+  <style>
+    :root { color-scheme: dark; }
+    * { box-sizing: border-box; }
+    html, body { width: 100%; height: 100%; margin: 0; overflow: hidden; background: #090b12; font-family: Inter, ui-sans-serif, system-ui, sans-serif; }
+    canvas { display: block; width: 100%; height: 100%; }
+    .hud { position: fixed; inset: 0; pointer-events: none; color: white; text-shadow: 0 2px 8px #000; }
+    .topbar { position: absolute; left: 28px; right: 28px; top: 22px; display: flex; justify-content: space-between; align-items: flex-start; }
+    .brand { font-size: 12px; letter-spacing: 4px; font-weight: 900; color: #dce8ff; }
+    .brand b { color: #ff304f; }
+    .lap { text-align: right; }
+    .lap-label { font-size: 11px; letter-spacing: 3px; color: #9ba8c7; }
+    .lap-value { font-size: 24px; font-weight: 900; margin-top: 2px; }
+    .speedbox { position: absolute; left: 28px; bottom: 28px; width: 190px; }
+    .speed { font-size: 58px; line-height: .9; font-weight: 900; font-style: italic; letter-spacing: -4px; }
+    .unit { margin-left: 7px; font-size: 12px; letter-spacing: 3px; color: #99a5bd; }
+    .gear { color: #ff304f; font-size: 13px; letter-spacing: 3px; margin-top: 12px; }
+    .tach { height: 5px; background: rgba(255,255,255,.12); margin-top: 10px; transform: skewX(-20deg); overflow: hidden; }
+    .tach-fill { height: 100%; width: 0%; background: linear-gradient(90deg,#38e8cf,#ffe66d,#ff304f); box-shadow: 0 0 12px #ff304f; }
+    .position { position: absolute; right: 28px; bottom: 28px; text-align: right; }
+    .position-num { font-size: 42px; font-weight: 900; font-style: italic; }
+    .position-num span { font-size: 16px; color: #9ba8c7; }
+    .position-label { font-size: 10px; letter-spacing: 3px; color: #9ba8c7; }
+    .countdown { position: absolute; inset: 0; display: grid; place-items: center; font-size: 132px; font-weight: 950; font-style: italic; letter-spacing: -8px; opacity: 0; transform: scale(.7); transition: .18s; }
+    .countdown.show { opacity: 1; transform: scale(1); }
+    .menu { position: fixed; inset: 0; display: grid; place-items: center; background: radial-gradient(circle at 50% 60%, rgba(14,23,43,.35), rgba(5,7,12,.88)); color: white; transition: .35s; }
+    .menu.hidden { opacity: 0; pointer-events: none; }
+    .panel { text-align: center; }
+    .eyebrow { letter-spacing: 7px; font-size: 11px; color: #ff304f; font-weight: 900; }
+    h1 { margin: 12px 0 8px; font-size: clamp(64px, 9vw, 132px); line-height: .78; font-style: italic; letter-spacing: -8px; }
+    h1 span { display: block; color: #ff304f; }
+    .tag { color: #aab5cb; letter-spacing: 2px; font-size: 12px; margin: 24px 0 30px; }
+    button { pointer-events: auto; border: 0; background: #f8fbff; color: #111522; font-weight: 950; font-style: italic; letter-spacing: 2px; padding: 16px 29px; transform: skewX(-8deg); cursor: pointer; box-shadow: 8px 8px 0 #ff304f; }
+    button:hover { background: #ff304f; color: white; box-shadow: 8px 8px 0 #f8fbff; }
+    .controls { margin-top: 28px; font-size: 10px; letter-spacing: 2px; color: #7f8ba5; }
+    .controls b { color: white; }
+  </style>
+</head>
+<body>
+  <canvas id="game"></canvas>
+  <div class="hud">
+    <div class="topbar">
+      <div class="brand">NEON <b>APEX</b></div>
+      <div class="lap"><div class="lap-label">LAP</div><div class="lap-value"><span id="lap">1</span> / 3</div></div>
+    </div>
+    <div class="speedbox"><div><span class="speed" id="speed">000</span><span class="unit">KM/H</span></div><div class="gear" id="gear">GEAR 1</div><div class="tach"><div class="tach-fill" id="tach"></div></div></div>
+    <div class="position"><div class="position-num" id="place">1<span>/4</span></div><div class="position-label">POSITION</div></div>
+    <div class="countdown" id="countdown"></div>
+  </div>
+  <div class="menu" id="menu"><div class="panel"><div class="eyebrow">MIDNIGHT CIRCUIT</div><h1>NEON<span>APEX</span></h1><div class="tag">3 LAPS · 4 RACERS · ONE WINNER</div><button id="start">START ENGINE</button><div class="controls"><b>WASD</b> / <b>ARROWS</b> DRIVE &nbsp;&nbsp; <b>SPACE</b> BRAKE</div></div></div>
+<script>
+const canvas=document.getElementById('game'),ctx=canvas.getContext('2d');
+let W,H,dpr;
+function resize(){dpr=Math.min(devicePixelRatio||1,2);W=innerWidth;H=innerHeight;canvas.width=W*dpr;canvas.height=H*dpr;canvas.style.width=W+'px';canvas.style.height=H+'px';ctx.setTransform(dpr,0,0,dpr,0,0)}addEventListener('resize',resize);resize();
+const keys={};addEventListener('keydown',e=>{keys[e.key.toLowerCase()]=true;if([' ','arrowup','arrowdown','arrowleft','arrowright'].includes(e.key.toLower()))e.preventDefault()});addEventListener('keyup',e=>keys[e.key.toLowerCase()]=false);
+const TAU=Math.PI*2;
+let running=false,startTime=0,lap=1,gameTime=0,finishTime=0;
+const track={w:720,h:430,cx:0,cy:0};
+let player={x:0,y:170,a:-Math.PI/2,v:0,lap:0,lastCheck:0,color:'#ff334f'};
+let rivals=[];
+const colors=['#38d7ff','#ffb529','#b666ff'];
+function reset(){
+  lap=1;gameTime=0;finishTime=0;
+  player={x:0,y:170,a:-Math.PI/2,v:0,lap:0,lastCheck:0,color:'#ff334f'};
+  rivals=colors.map((c,i)=>({x:-10-i*14,y:196+i*20,a:-Math.PI/2,v:2.1+i*.12,lap:0,progress:0,lastCheck:0,color:c,skill:.018+i*.004}));
+}
+function pointOnTrack(t){
+  t=((t%TAU)+TAU)%TAU;
+  const rx=track.w*.5, ry=track.h*.5;
+  const x=Math.cos(t)*rx, y=Math.sin(t)*ry;
+  return {x,y,a:Math.atan2(Math.cos(t)*ry,-Math.sin(t)*rx)};
+}
+function roadAt(x,y){
+  const rx=track.w*.5,ry=track.h*.5;
+  const nx=x/rx,ny=y/ry;const d=Math.sqrt(nx*nx+ny*ny);
+  return d>0.72&&d<1.23;
+}
+function bestAngle(a,b){let d=((b-a+Math.PI)%TAU)-Math.PI;return d< -Math.PI?d+TAU:d}
+function update(dt){
+  if(!running)return;
+  gameTime+=dt;
+  const accel=(keys.w||keys.arrowup)?260:0;
+  const brake=(keys.s||keys.arrowdown||keys[' '])?-360:0;
+  const steering=(keys.d||keys.arrowright?1:0)-(keys.a||keys.arrowleft?1:0);
+  if(accel)player.v+=accel*dt;
+  if(brake)player.v+=brake*dt;
+  if(!accel&&!brake)player.v*=Math.pow(.985,dt*60);
+  player.v=Math.max(-60,Math.min(330,player.v));
+  if(Math.abs(player.v)>5)player.a+=steering*2.25*dt*(.35+.65*Math.abs(player.v)/330)*(player.v>=0?1:-1);
+  let grip=roadAt(player.x,player.y)?1:.52;
+  player.x+=Math.cos(player.a)*player.v*dt*grip;
+  player.y+=Math.sin(player.a)*player.v*dt*grip;
+  const maxX=track.w*.65,maxY=track.h*.62;
+  if(Math.abs(player.x)>maxX||Math.abs(player.y)>maxY){player.v*=.92}
+  // rivals follow a path, with visible, varied racing lines
+  rivals.forEach((r,i)=>{r.progress+= (r.v + Math.sin(gameTime*.7+i)*12)*dt*.0029;r.progress%=1;const target=pointOnTrack(r.progress*TAU+Math.PI/2);const lane=(i-1)*18;r.x=target.x*Math.cos(.04)-target.y*Math.sin(.04)+Math.cos(target.a+Math.PI/2)*lane;r.y=target.x*Math.sin(.04)+target.y*Math.cos(.04)+Math.sin(target.a+Math.PI/2)*lane;r.a=target.a;});
+  // simple lap based on crossing the start line and angular progress
+  const pa=Math.atan2(player.y,player.x);const base=-Math.PI/2;const diff=(pa-base+TAU)%TAU;
+  if(diff<.25&&player.lastCheck>.55&&player.v>20){lap=Math.min(3,lap+1);player.lastCheck=0}
+  player.lastCheck+=dt;
+  if(lap>=3 && diff<.12 && gameTime>10){running=false;finishTime=gameTime;showFinish()}
+  document.getElementById('speed').textContent=String(Math.round(Math.abs(player.v)*.82)).padStart(3,'0');
+  document.getElementById('tach').style.width=Math.min(100,(Math.abs(player.v)%92)/92*100)+'%';
+  document.getElementById('gear').textContent='GEAR '+(Math.floor(Math.abs(player.v)/66)+1);
+  document.getElementById('lap').textContent=Math.min(lap,3);
+}
+function draw(){
+  ctx.clearRect(0,0,W,H);
+  const sky=ctx.createLinearGradient(0,0,0,H);sky.addColorStop(0,'#090c18');sky.addColorStop(.55,'#11182a');sky.addColorStop(1,'#080a10');ctx.fillStyle=sky;ctx.fillRect(0,0,W,H);
+  // speed streaks
+  ctx.globalAlpha=.08;ctx.strokeStyle='#7183a8';ctx.lineWidth=1;for(let i=0;i<30;i++){const x=(i*191+gameTime*37)%W,y=(i*83)%H;ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(x-(player.v*.08),y);ctx.stroke()}ctx.globalAlpha=1;
+  const sc=Math.min(W/1100,H/700);track.cx=W/2;track.cy=H*.51;
+  ctx.save();ctx.translate(track.cx,track.cy);ctx.scale(sc,sc);
+  // terrain grid
+  ctx.strokeStyle='rgba(99,120,160,.09)';ctx.lineWidth=1;for(let x=-700;x<=700;x+=40){ctx.beginPath();ctx.moveTo(x,-500);ctx.lineTo(x,500);ctx.stroke()}for(let y=-500;y<=500;y+=40){ctx.beginPath();ctx.moveTo(-700,y);ctx.lineTo(700,y);ctx.stroke()}
+  // road shadow and curb
+  ctx.beginPath();for(let i=0;i<=240;i++){const t=i/240*TAU,p=pointOnTrack(t);if(i===0)ctx.moveTo(p.x,p.y);else ctx.lineTo(p.x,p.y)}ctx.closePath();ctx.lineWidth=150;ctx.lineJoin='round';ctx.strokeStyle='rgba(0,0,0,.55)';ctx.stroke();
+  ctx.lineWidth=142;ctx.strokeStyle='#252b38';ctx.stroke();
+  ctx.lineWidth=136;ctx.strokeStyle='#171b26';ctx.stroke();
+  ctx.setLineDash([18,18]);ctx.lineWidth=3;ctx.strokeStyle='rgba(213,223,238,.7)';ctx.stroke();ctx.setLineDash([]);
+  // red/white curbs segments
+  ctx.lineWidth=8;for(let i=0;i<48;i++){const t=i/48*TAU,p=pointOnTrack(t);ctx.save();ctx.translate(p.x,p.y);ctx.rotate(p.a);ctx.fillStyle=i%2?'#e93d57':'#dfe5ed';ctx.fillRect(-10,-76,20,9);ctx.restore()}
+  // start line
+  ctx.save();ctx.translate(0,track.h*.5);ctx.fillStyle='#fff';for(let i=-5;i<5;i++)for(let j=0;j<8;j++){ctx.fillStyle=(i+j)%2?'#fff':'#252b38';ctx.fillRect(i*12,j*10,12,10)}ctx.restore();
+  // racing line glow
+  ctx.beginPath();for(let i=0;i<=240;i++){const t=i/240*TAU,p=pointOnTrack(t);if(i===0)ctx.moveTo(p.x,p.y);else ctx.lineTo(p.x,p.y)}ctx.closePath();ctx.strokeStyle='rgba(64,223,255,.025)';ctx.lineWidth=30;ctx.stroke();
+  // draw rivals
+  rivals.forEach(r=>drawCar(r.x,r.y,r.a,r.color,false));drawCar(player.x,player.y,player.a,player.color,true);
+  ctx.restore();
+}
+function drawCar(x,y,a,color,isPlayer){
+  ctx.save();ctx.translate(x,y);ctx.rotate(a+Math.PI/2);
+  ctx.shadowColor=color;ctx.shadowBlur=isPlayer?20:8;
+  ctx.fillStyle='rgba(0,0,0,.45)';ctx.beginPath();ctx.ellipse(2,8,17,30,0,0,TAU);ctx.fill();
+  ctx.fillStyle=color;ctx.beginPath();ctx.moveTo(0,-27);ctx.lineTo(18,-12);ctx.lineTo(14,22);ctx.lineTo(-14,22);ctx.lineTo(-18,-12);ctx.closePath();ctx.fill();
+  ctx.shadowBlur=0;ctx.fillStyle='#101522';ctx.beginPath();ctx.moveTo(-12,-8);ctx.lineTo(12,-8);ctx.lineTo(9,11);ctx.lineTo(-9,11);ctx.closePath();ctx.fill();ctx.fillStyle='#95b5ca';ctx.globalAlpha=.7;ctx.beginPath();ctx.moveTo(-9,-6);ctx.lineTo(9,-6);ctx.lineTo(6,4);ctx.lineTo(-6,4);ctx.closePath();ctx.fill();ctx.globalAlpha=1;
+  ctx.fillStyle='#05070b';ctx.fillRect(-20,-16,5,13);ctx.fillRect(15,-16,5,13);ctx.fillRect(-20,13,5,12);ctx.fillRect(15,13,5,12);
+  ctx.fillStyle='#fff';ctx.fillRect(-10,-25,5,3);ctx.fillRect(5,-25,5,3);ctx.fillStyle='#ff2038';ctx.fillRect(-10,19,6,4);ctx.fillRect(4,19,6,4);
+  ctx.restore();
+}
+function loop(t){if(!window.lt)window.lt=t;const dt=Math.min(.033,(t-window.lt)/1000);window.lt=t;update(dt);draw();requestAnimationFrame(loop)}requestAnimationFrame(loop);
+function countdown(){document.getElementById('menu').classList.add('hidden');reset();let n=3;const cd=document.getElementById('countdown');cd.classList.add('show');cd.textContent=n;const iv=setInterval(()=>{n--;if(n>0)cd.textContent=n;else if(n===0)cd.textContent='GO';else{clearInterval(iv);cd.classList.remove('show');running=true}},700)}
+document.getElementById('start').onclick=countdown;
+function showFinish(){const cd=document.getElementById('countdown');cd.textContent='FINISH';cd.classList.add('show');setTimeout(()=>{cd.textContent='';cd.classList.remove('show');document.querySelector('.tag').textContent='FINISH TIME · '+finishTime.toFixed(2)+' SEC';document.querySelector('#start').textContent='RACE AGAIN';document.getElementById('menu').classList.remove('hidden')},1300)}
+</script>
+</body>
+</html>
